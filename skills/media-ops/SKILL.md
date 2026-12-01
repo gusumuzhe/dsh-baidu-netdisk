@@ -82,6 +82,18 @@ node pipeline.mjs --show 沧元图 --year 2023 --season 1 --episodes 104-110 \
 `--season 2` 及以上视为多季，落到 `<剧名> (年份)/Season NN/`。
 判断错了用 `--flat` / `--season-dir` 显式覆盖。跑之前先看 `--dry-run` 打印的「媒体目录」那一行。
 
+**电影走另一条通路**：`pipeline.mjs` 是按集号筛选的，电影文件名让 `episodeOf()` 返回 `null`，
+连 `transferEpisodes()` 都进不去。电影用 `movie.mjs`：
+
+```bash
+node movie.mjs --title 欢迎来龙餐馆 --year 2026 --tmdb 1391021 \
+  --share "https://pan.baidu.com/s/1xxx" --pwd 8888 --pick largest --clean
+```
+
+默认挑**体积最大**的视频文件（标题里的「4K HQ」不可信，实测有源标 4K 但只有 15G/片），
+默认**移动**（电影 20–30G，复制要占两倍空间），跨共享目录被拒时自动退化为复制。
+`--expect-size` 用于 `--skip-transfer` 续跑时校验同步到的字节数。
+
 ## 命名规范（已固化）
 
 ```
@@ -136,6 +148,12 @@ node pipeline.mjs --show 沧元图 --year 2023 --season 1 --episodes 104-110 \
     根目录下只有 `Season 04/` 和 `tvshow.nfo`，于是打印「媒体库已有 0 集」，
     差点把已有的 15 集重复入库。现在 `copy_in` / `cleanup_staging` 都会递归一层 Season 子目录，
     且 `--season>1` 时自动定位/创建 `Season NN`。
+17. **`CpMovePath` 的 `dst` 必须是目录，不是完整文件路径** —— 传文件路径时 NAS 报的又是
+    `Insufficient permissions`（和 #11、#14 同一句话术，三种不同原因共用一个错误，极易误判）。
+    正确顺序：`copy / move(src, 目标目录)` → 校验落盘字节数 → 再 `rename` 成规范名。
+    `copy_in.mjs` 一直是对的，`movie.mjs` 初版踩了这个坑（连试三次才定位到参数语义）。
+18. **跨共享目录不能 rename** —— 从 `Downloads` 往 `影视` 做 `move()` 可能被拒（同样是
+    `Insufficient permissions`）。退化成 `copy()`，源文件交给清理步骤按「同字节」校验后删。
 
 ## 脚本（在本 skill 的 scripts/ 下）
 
@@ -163,6 +181,7 @@ node pipeline.mjs --show 沧元图 --year 2023 --season 1 --episodes 104-110 \
 | `wait_sync.mjs --dir <目录> (--from <起> --to <止> \| --episodes "201,208-219")` | **轮询等待同步完成**（支持非连续集号；后台跑，完成即触发通知） |
 | `cleanup_staging.mjs --src <暂存> --dst <媒体> [--confirm]` | 清理下载区：媒体库有同集同字节才删，默认 dry-run |
 | `pipeline.mjs --show … --year … --episodes … --share … [--clean] [--dry-run] [--skip-transfer]` | 一条龙：转存 → 等同步 → 归位 → 清暂存 |
+| `movie.mjs --title … --year … [--tmdb …] --share … [--pick largest\|<文件名子串>] [--share-subdir …] [--copy] [--clean] [--dry-run] [--skip-transfer] [--expect-size …]` | **电影一条龙**（`pipeline.mjs` 按集号筛选，电影走这条）：选片 → 转存 → 等同步 → 归位改名 → 写 `movie.nfo`（TMDB 公开页抓标题/年份/上映日/片长/简介）→ 清暂存 |
 | `tmdb_season.mjs <tmdbId> <season> [--json]` | 从 TMDB 抓已播出集数，作为补集基准 |
 
 ## 媒体库现状：现查，不要缓存
